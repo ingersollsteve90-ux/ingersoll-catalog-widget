@@ -201,10 +201,24 @@ window.IngersollCatalog = window.IngersollCatalog || (function () {
       var d = item && item.data;
       if (!d) return;
       var prefixKey = namePrefixPartNo(d.name);
-      if (prefixKey) byNamePrefix[prefixKey] = item;
+      if (prefixKey && prefixBetter(item, byNamePrefix[prefixKey], prefixKey)) byNamePrefix[prefixKey] = item;
       var skuKey = normalize(d.sku);
       if (skuKey) bySku[skuKey] = item;
     });
+  }
+
+  // Several products can share a leading part number in their names, e.g.
+  // "C44818 FUEL TANK..." (SKU C44818, in stock) and "C44818 USED FUEL
+  // TANK" (SKU C44818_USED, 0 in stock). The last one returned used to win,
+  // so catalogs showed the in-stock part as out of stock (2026-12-17 bug
+  // report, 111 parts). Prefer the product whose SKU is the number itself,
+  // then an in-stock one, else keep the first seen.
+  function prefixBetter(cand, cur, key) {
+    if (!cur || !cur.data) return true;
+    var cSku = normalize(cand.data.sku) === key, uSku = normalize(cur.data.sku) === key;
+    if (cSku !== uSku) return cSku;
+    var cIn = cand.data.stock_status === 'IN_STOCK', uIn = cur.data.stock_status === 'IN_STOCK';
+    return cIn && !uIn;
   }
 
   function fetchAllPages() {
@@ -347,7 +361,9 @@ window.IngersollCatalog = window.IngersollCatalog || (function () {
   }
 
   function exactItem(key) {
-    var it = byNamePrefix[key] || bySku[key];
+    // Exact SKU first: a name-prefix match can be a different listing
+    // (a _USED or -COPY product that starts with the same number).
+    var it = bySku[key] || byNamePrefix[key];
     return it && it.data ? it : null;
   }
 
